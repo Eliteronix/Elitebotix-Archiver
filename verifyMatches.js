@@ -437,14 +437,14 @@ module.exports = {
 		await osuApi.getMatch({ mp: matchToVerify.matchId })
 			.then(async (match) => {
 				osuApiRequestsV2.inc();
-				let matchResponse = await getOsuMatchV2({ client: process, matchId: verifyMatch.matchId });
+				let matchResponse = await getOsuMatchV2({ client: process, matchId: matchToVerify.matchId });
 
 				try {
 					while (matchResponse.first_event_id !== matchResponse.events[0].id) {
 						let firstIdInResponse = matchResponse.events[0].id;
 
 						osuApiRequestsV2.inc();
-						let earlierMatchResponse = await getOsuMatchV2({ client: process, matchId: verifyMatch.matchId, params: { before: matchResponse.events[0].id, limit: 101 } });
+						let earlierMatchResponse = await getOsuMatchV2({ client: process, matchId: matchToVerify.matchId, params: { before: matchResponse.events[0].id, limit: 101 } });
 
 						let earlierEvents = earlierMatchResponse.events;
 
