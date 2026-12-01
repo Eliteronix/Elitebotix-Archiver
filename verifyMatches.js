@@ -3,7 +3,8 @@ const { matchmaking, logVerificationProcess, verificationUser } = require('./con
 const { Op } = require('sequelize');
 const osu = require('node-osu');
 const fs = require('fs');
-const { osuApiRequests, osuWebRequests, verificationMatchAge } = require('./metrics');
+const { osuApiRequests, osuApiRequestsV2, verificationMatchAge } = require('./metrics');
+const { getOsuMatchV2 } = require(`${process.env.ELITEBOTIXROOTPATH}/utils`);
 
 module.exports = {
 	async verifyMatches() {
@@ -44,137 +45,107 @@ module.exports = {
 			osuApiRequests.inc();
 			await osuApi.getMatch({ mp: verifyMatch.matchId })
 				.then(async (match) => {
-					try {
-						osuWebRequests.inc();
-						await fetch(`https://osu.ppy.sh/community/matches/${match.id}`)
-							.then(async (res) => {
-								let htmlCode = await res.text();
-								htmlCode = htmlCode.replace(/&quot;/gm, '"');
-								const matchRunningRegex = /{"match".+,"current_game_id":\d+}/gm;
-								const matchPausedRegex = /{"match".+,"current_game_id":null}/gm;
-								const matchesRunning = matchRunningRegex.exec(htmlCode);
-								const matchesPaused = matchPausedRegex.exec(htmlCode);
+					osuApiRequestsV2.inc();
+					let matchResponse = await getOsuMatchV2({ client: process, matchId: verifyMatch.matchId });
 
-								let regexMatch = null;
-								if (matchesRunning && matchesRunning[0]) {
-									regexMatch = matchesRunning[0];
-								}
-
-								if (matchesPaused && matchesPaused[0]) {
-									regexMatch = matchesPaused[0];
-								}
-
-								if (regexMatch) {
-									let json = JSON.parse(regexMatch);
-
-									if (json.events[0].detail.type === 'match-created') {
-										if (json.events[0].user_id === matchmaking[i].referee) {
-											await DBElitebotixOsuMultiMatches.update({
-												tourneyMatch: true,
-												verifiedAt: new Date(),
-												verifiedBy: verificationUser.osuUserId, // Elitebotix
-												verificationComment: `Match created by ${matchmaking[i].refereeName}`,
-												referee: json.events[0].user_id,
-											}, {
-												where: {
-													matchId: match.id,
-												},
-											});
-
-											await DBElitebotixOsuMultiGames.update({
-												tourneyMatch: true,
-											}, {
-												where: {
-													matchId: match.id,
-												},
-											});
-
-											await DBElitebotixOsuMultiGameScores.update({
-												tourneyMatch: true,
-											}, {
-												where: {
-													matchId: match.id,
-												},
-											});
-
-											if (logVerificationProcess) {
-												// eslint-disable-next-line no-console
-												console.log(`Match ${match.id} verified - Match created by ${matchmaking[i].refereeName}`);
-											}
-
-											await DBElitebotixProcessQueue.create({
-												guildId: 'None',
-												task: 'messageChannel',
-												additions: `${process.env.VERIFICATIONLOG};\`\`\`diff\n+ Valid: True\nComment: Match created by ${matchmaking[i].refereeName}\`\`\`https://osu.ppy.sh/mp/${match.id} was verified by ${verificationUser.username}#${verificationUser.discriminator} (<@${verificationUser.clientId}> | <https://osu.ppy.sh/users/${verificationUser.osuUserId}>)`,
-												priority: 1,
-												date: new Date()
-											});
-										} else {
-											await DBElitebotixOsuMultiMatches.update({
-												tourneyMatch: false,
-												verifiedAt: new Date(),
-												verifiedBy: verificationUser.osuUserId, // Elitebotix
-												verificationComment: `Match not created by ${matchmaking[i].refereeName}`,
-												referee: json.events[0].user_id,
-											}, {
-												where: {
-													matchId: match.id,
-												},
-											});
-
-											await DBElitebotixOsuMultiGames.update({
-												tourneyMatch: false,
-											}, {
-												where: {
-													matchId: match.id,
-												},
-											});
-
-											await DBElitebotixOsuMultiGameScores.update({
-												tourneyMatch: false,
-											}, {
-												where: {
-													matchId: match.id,
-												},
-											});
-
-											if (logVerificationProcess) {
-												// eslint-disable-next-line no-console
-												console.log(`Match ${match.id} verified as fake - Match not created by ${matchmaking[i].refereeName}`);
-											}
-
-											await DBElitebotixProcessQueue.create({
-												guildId: 'None',
-												task: 'messageChannel',
-												additions: `${process.env.VERIFICATIONLOG};\`\`\`ini\n[Changed]\`\`\`\`\`\`diff\n- Valid: False\nComment: Match not created by ${matchmaking[i].refereeName}\`\`\`https://osu.ppy.sh/mp/${match.id} was verified by ${verificationUser.username}#${verificationUser.discriminator} (<@${verificationUser.clientId}> | <https://osu.ppy.sh/users/${verificationUser.osuUserId}>)`,
-												priority: 1,
-												date: new Date()
-											});
-										}
-									} else {
-										await DBElitebotixOsuMultiMatches.update({
-											verifiedBy: verificationUser.osuUserId, // Elitebotix
-											verificationComment: `Not determinable if match was created by ${matchmaking[i].refereeName}`,
-										}, {
-											where: {
-												matchId: match.id,
-											},
-										});
-
-										if (logVerificationProcess) {
-											// eslint-disable-next-line no-console
-											console.log(`Match ${match.id} not verified - Not determinable if match was created by ${matchmaking[i].refereeName}`);
-										}
-									}
-								}
+					if (matchResponse.events[0].detail.type === 'match-created') {
+						if (matchResponse.events[0].user_id === matchmaking[i].referee) {
+							await DBElitebotixOsuMultiMatches.update({
+								tourneyMatch: true,
+								verifiedAt: new Date(),
+								verifiedBy: verificationUser.osuUserId, // Elitebotix
+								verificationComment: `Match created by ${matchmaking[i].refereeName}`,
+								referee: matchResponse.events[0].user_id,
+							}, {
+								where: {
+									matchId: match.id,
+								},
 							});
-					} catch (e) {
-						if (!e.message.endsWith('reason: Client network socket disconnected before secure TLS connection was established')
-							&& !e.message.endsWith('reason: read ECONNRESET')) {
-							console.error(e);
+
+							await DBElitebotixOsuMultiGames.update({
+								tourneyMatch: true,
+							}, {
+								where: {
+									matchId: match.id,
+								},
+							});
+
+							await DBElitebotixOsuMultiGameScores.update({
+								tourneyMatch: true,
+							}, {
+								where: {
+									matchId: match.id,
+								},
+							});
+
+							if (logVerificationProcess) {
+								// eslint-disable-next-line no-console
+								console.log(`Match ${match.id} verified - Match created by ${matchmaking[i].refereeName}`);
+							}
+
+							await DBElitebotixProcessQueue.create({
+								guildId: 'None',
+								task: 'messageChannel',
+								additions: `${process.env.VERIFICATIONLOG};\`\`\`diff\n+ Valid: True\nComment: Match created by ${matchmaking[i].refereeName}\`\`\`https://osu.ppy.sh/mp/${match.id} was verified by ${verificationUser.username}#${verificationUser.discriminator} (<@${verificationUser.clientId}> | <https://osu.ppy.sh/users/${verificationUser.osuUserId}>)`,
+								priority: 1,
+								date: new Date()
+							});
+						} else {
+							await DBElitebotixOsuMultiMatches.update({
+								tourneyMatch: false,
+								verifiedAt: new Date(),
+								verifiedBy: verificationUser.osuUserId, // Elitebotix
+								verificationComment: `Match not created by ${matchmaking[i].refereeName}`,
+								referee: matchResponse.events[0].user_id,
+							}, {
+								where: {
+									matchId: match.id,
+								},
+							});
+
+							await DBElitebotixOsuMultiGames.update({
+								tourneyMatch: false,
+							}, {
+								where: {
+									matchId: match.id,
+								},
+							});
+
+							await DBElitebotixOsuMultiGameScores.update({
+								tourneyMatch: false,
+							}, {
+								where: {
+									matchId: match.id,
+								},
+							});
+
+							if (logVerificationProcess) {
+								// eslint-disable-next-line no-console
+								console.log(`Match ${match.id} verified as fake - Match not created by ${matchmaking[i].refereeName}`);
+							}
+
+							await DBElitebotixProcessQueue.create({
+								guildId: 'None',
+								task: 'messageChannel',
+								additions: `${process.env.VERIFICATIONLOG};\`\`\`ini\n[Changed]\`\`\`\`\`\`diff\n- Valid: False\nComment: Match not created by ${matchmaking[i].refereeName}\`\`\`https://osu.ppy.sh/mp/${match.id} was verified by ${verificationUser.username}#${verificationUser.discriminator} (<@${verificationUser.clientId}> | <https://osu.ppy.sh/users/${verificationUser.osuUserId}>)`,
+								priority: 1,
+								date: new Date()
+							});
 						}
-						// Go same if error and wait a bit longer
-						await new Promise(resolve => setTimeout(resolve, 4 * 60 * 1000));
+					} else {
+						await DBElitebotixOsuMultiMatches.update({
+							verifiedBy: verificationUser.osuUserId, // Elitebotix
+							verificationComment: `Not determinable if match was created by ${matchmaking[i].refereeName}`,
+						}, {
+							where: {
+								matchId: match.id,
+							},
+						});
+
+						if (logVerificationProcess) {
+							// eslint-disable-next-line no-console
+							console.log(`Match ${match.id} not verified - Not determinable if match was created by ${matchmaking[i].refereeName}`);
+						}
 					}
 				})
 				.catch(async (err) => {
@@ -465,252 +436,209 @@ module.exports = {
 		osuApiRequests.inc();
 		await osuApi.getMatch({ mp: matchToVerify.matchId })
 			.then(async (match) => {
+				osuApiRequestsV2.inc();
+				let matchResponse = await getOsuMatchV2({ client: process, matchId: verifyMatch.matchId });
+
 				try {
-					osuWebRequests.inc();
-					return await fetch(`https://osu.ppy.sh/community/matches/${match.id}`)
-						.then(async (res) => {
-							let htmlCode = await res.text();
-							htmlCode = htmlCode.replace(/&quot;/gm, '"');
-							const matchRunningRegex = /{"match".+,"current_game_id":\d+}/gm;
-							const matchPausedRegex = /{"match".+,"current_game_id":null}/gm;
-							const matchesRunning = matchRunningRegex.exec(htmlCode);
-							const matchesPaused = matchPausedRegex.exec(htmlCode);
+					while (matchResponse.first_event_id !== matchResponse.events[0].id) {
+						let firstIdInResponse = matchResponse.events[0].id;
 
-							let regexMatch = null;
-							if (matchesRunning && matchesRunning[0]) {
-								regexMatch = matchesRunning[0];
-							}
+						osuApiRequestsV2.inc();
+						let earlierMatchResponse = await getOsuMatchV2({ client: process, matchId: verifyMatch.matchId, params: { before: matchResponse.events[0].id, limit: 101 } });
 
-							if (matchesPaused && matchesPaused[0]) {
-								regexMatch = matchesPaused[0];
-							}
+						let earlierEvents = earlierMatchResponse.events;
 
-							if (!regexMatch) {
-								//Could not find the match data in the html - skip verification for now
-								return true;
-							}
+						matchResponse.events = earlierEvents.concat(matchResponse.events);
 
-							let json = JSON.parse(regexMatch);
+						if (matchResponse.events[0].id === firstIdInResponse) {
+							break;
+						}
+					}
 
-							while (json.first_event_id !== json.events[0].id) {
-								let firstIdInJSON = json.events[0].id;
+					if (matchResponse.events[0].detail.type !== 'match-created') {
+						return await updateMatchData(match.id, null, null, 'Not determinable who created the match');
+					}
 
-								osuWebRequests.inc();
-								let earlierEvents = await fetch(`https://osu.ppy.sh/community/matches/${match.id}?before=${json.events[0].id}&limit=100`)
-									.then(async (res) => {
-										let htmlCode = await res.text();
-										htmlCode = htmlCode.replace(/&quot;/gm, '"');
-										const matchRunningRegex = /{"match".+,"current_game_id":\d+}/gm;
-										const matchPausedRegex = /{"match".+,"current_game_id":null}/gm;
-										const matchesRunning = matchRunningRegex.exec(htmlCode);
-										const matchesPaused = matchPausedRegex.exec(htmlCode);
+					//Find a score by the match creator
+					let scores = await DBElitebotixOsuMultiGameScores.findAll({
+						attributes: ['score'],
+						where: {
+							matchId: match.id,
+							osuUserId: matchResponse.events[0].user_id,
+							score: {
+								[Op.gte]: 10000,
+							},
+						},
+					});
 
-										if (matchesRunning && matchesRunning[0]) {
-											regexMatch = matchesRunning[0];
-										}
+					//Match creator did not play a round - Not determined if valid yet
+					let matchToVerifyScores = await DBElitebotixOsuMultiGameScores.findAll({
+						attributes: ['osuUserId', 'beatmapId'],
+						where: {
+							matchId: match.id,
+						},
+					});
 
-										if (matchesPaused && matchesPaused[0]) {
-											regexMatch = matchesPaused[0];
-										}
+					let mapsPlayed = [];
+					let players = [];
 
-										let json = JSON.parse(regexMatch);
+					for (let i = 0; i < matchToVerifyScores.length; i++) {
+						let score = matchToVerifyScores[i];
 
-										return json.events;
-									});
+						let map = mapsPlayed.find((map) => map.beatmapId === score.beatmapId);
 
-								json.events = earlierEvents.concat(json.events);
+						if (!map) {
+							mapsPlayed.push({ beatmapId: score.beatmapId, amount: 0 });
+						}
 
-								if (json.events[0].id === firstIdInJSON) {
-									break;
-								}
-							}
+						if (!players.includes(score.osuUserId)) {
+							players.push(score.osuUserId);
+						}
+					}
 
-							if (json.events[0].detail.type !== 'match-created') {
-								return await updateMatchData(match.id, null, null, 'Not determinable who created the match');
-							}
+					let acronym = matchToVerify.matchName.replace(/:.*/gm, '');
 
-							//Find a score by the match creator
-							let scores = await DBElitebotixOsuMultiGameScores.findAll({
-								attributes: ['score'],
-								where: {
-									matchId: match.id,
-									osuUserId: json.events[0].user_id,
-									score: {
-										[Op.gte]: 10000,
+					let weeksBeforeMatch = new Date(matchToVerify.matchStartDate);
+					weeksBeforeMatch.setDate(weeksBeforeMatch.getDate() - 56);
+
+					let weeksAfterMatch = new Date(matchToVerify.matchStartDate);
+					weeksAfterMatch.setDate(weeksAfterMatch.getDate() + 56);
+
+					//Match creator did not play a round
+					let relatedMatches = await DBElitebotixOsuMultiMatches.findAll({
+						attributes: ['matchId', 'matchName', 'verifiedAt', 'verifiedBy'],
+						where: {
+							matchStartDate: {
+								[Op.between]: [weeksBeforeMatch, weeksAfterMatch],
+							},
+							matchName: {
+								[Op.like]: `${acronym}:%`,
+							},
+						},
+					});
+
+					let relatedGames = await DBElitebotixOsuMultiGames.findAll({
+						attributes: ['gameId'],
+						where: {
+							matchId: {
+								[Op.in]: relatedMatches.map((match) => match.matchId),
+							},
+							warmup: false,
+						},
+					});
+
+					let relatedScores = await DBElitebotixOsuMultiGameScores.findAll({
+						attributes: ['matchId', 'osuUserId', 'beatmapId'],
+						where: {
+							gameId: {
+								[Op.in]: relatedGames.map((game) => game.gameId),
+							},
+							[Op.or]: [
+								{
+									beatmapId: {
+										[Op.in]: mapsPlayed.map((map) => map.beatmapId),
 									},
 								},
-							});
-
-							//Match creator did not play a round - Not determined if valid yet
-							let matchToVerifyScores = await DBElitebotixOsuMultiGameScores.findAll({
-								attributes: ['osuUserId', 'beatmapId'],
-								where: {
-									matchId: match.id,
-								},
-							});
-
-							let mapsPlayed = [];
-							let players = [];
-
-							for (let i = 0; i < matchToVerifyScores.length; i++) {
-								let score = matchToVerifyScores[i];
-
-								let map = mapsPlayed.find((map) => map.beatmapId === score.beatmapId);
-
-								if (!map) {
-									mapsPlayed.push({ beatmapId: score.beatmapId, amount: 0 });
-								}
-
-								if (!players.includes(score.osuUserId)) {
-									players.push(score.osuUserId);
-								}
-							}
-
-							let acronym = matchToVerify.matchName.replace(/:.*/gm, '');
-
-							let weeksBeforeMatch = new Date(matchToVerify.matchStartDate);
-							weeksBeforeMatch.setDate(weeksBeforeMatch.getDate() - 56);
-
-							let weeksAfterMatch = new Date(matchToVerify.matchStartDate);
-							weeksAfterMatch.setDate(weeksAfterMatch.getDate() + 56);
-
-							//Match creator did not play a round
-							let relatedMatches = await DBElitebotixOsuMultiMatches.findAll({
-								attributes: ['matchId', 'matchName', 'verifiedAt', 'verifiedBy'],
-								where: {
-									matchStartDate: {
-										[Op.between]: [weeksBeforeMatch, weeksAfterMatch],
-									},
-									matchName: {
-										[Op.like]: `${acronym}:%`,
+								{
+									osuUserId: {
+										[Op.in]: players,
 									},
 								},
-							});
+							],
+						},
+					});
 
-							let relatedGames = await DBElitebotixOsuMultiGames.findAll({
-								attributes: ['gameId'],
-								where: {
-									matchId: {
-										[Op.in]: relatedMatches.map((match) => match.matchId),
-									},
-									warmup: false,
-								},
-							});
-
-							let relatedScores = await DBElitebotixOsuMultiGameScores.findAll({
-								attributes: ['matchId', 'osuUserId', 'beatmapId'],
-								where: {
-									gameId: {
-										[Op.in]: relatedGames.map((game) => game.gameId),
-									},
-									[Op.or]: [
-										{
-											beatmapId: {
-												[Op.in]: mapsPlayed.map((map) => map.beatmapId),
-											},
-										},
-										{
-											osuUserId: {
-												[Op.in]: players,
-											},
-										},
-									],
-								},
-							});
-
-							//Match creator played a round
-							if (scores.length) {
-								if (relatedMatches.length == 0) {
-									if (weeksAfterMatch > new Date()) {
-										return await updateMatchData(match.id, null, json.events[0].user_id, 'Match creator played a round - No related matches found but 8 weeks after match date not reached yet - Not determined if valid');
-									}
-
-									return await updateMatchData(match.id, false, json.events[0].user_id, 'Match creator played a round - No related matches found within 8 weeks - Shouldnt be valid');
-								}
-
-								return await updateMatchData(match.id, null, json.events[0].user_id, 'Match creator played a round - Not determined if valid');
+					//Match creator played a round
+					if (scores.length) {
+						if (relatedMatches.length == 0) {
+							if (weeksAfterMatch > new Date()) {
+								return await updateMatchData(match.id, null, matchResponse.events[0].user_id, 'Match creator played a round - No related matches found but 8 weeks after match date not reached yet - Not determined if valid');
 							}
 
-							// let playersInTheOriginalLobby = [...new Set(matchToVerifyScores.map((score) => score.osuUserId))];
+							return await updateMatchData(match.id, false, matchResponse.events[0].user_id, 'Match creator played a round - No related matches found within 8 weeks - Shouldnt be valid');
+						}
 
-							let otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps = [];
-							let otherMatchesWithTheSamePlayers = [];
+						return await updateMatchData(match.id, null, matchResponse.events[0].user_id, 'Match creator played a round - Not determined if valid');
+					}
 
-							for (let i = 0; i < relatedScores.length; i++) {
-								let score = relatedScores[i];
+					// let playersInTheOriginalLobby = [...new Set(matchToVerifyScores.map((score) => score.osuUserId))];
 
-								if (score.matchId === match.id) {
-									continue;
-								}
+					let otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps = [];
+					let otherMatchesWithTheSamePlayers = [];
 
-								let map = mapsPlayed.find((map) => map.beatmapId === score.beatmapId);
+					for (let i = 0; i < relatedScores.length; i++) {
+						let score = relatedScores[i];
 
-								if (map) {
-									if (!otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.includes(score.osuUserId)) {
-										otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.push(score.osuUserId);
-									}
+						if (score.matchId === match.id) {
+							continue;
+						}
 
-									map.amount++;
-								}
+						let map = mapsPlayed.find((map) => map.beatmapId === score.beatmapId);
 
-								if (players.includes(score.osuUserId)) {
-									let otherMatch = otherMatchesWithTheSamePlayers.find((match) => match.matchId === score.matchId);
-
-									if (!otherMatch) {
-										let relatedMatch = relatedMatches.find((match) => match.matchId === score.matchId);
-
-										otherMatchesWithTheSamePlayers.push({ matchId: score.matchId, matchName: relatedMatch.matchName, verifiedAt: relatedMatch.verifiedAt, verifiedBy: relatedMatch.verifiedBy });
-									}
-								}
+						if (map) {
+							if (!otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.includes(score.osuUserId)) {
+								otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.push(score.osuUserId);
 							}
 
-							// let playersThatAreOnlyInOtherMatches = otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.filter((player) => !playersInTheOriginalLobby.includes(player));
+							map.amount++;
+						}
 
-							let qualsMatchOfTheSamePlayers = otherMatchesWithTheSamePlayers.find((match) => match.matchName.toLowerCase().includes('(qualifiers)') || match.matchName.toLowerCase().includes('(qualifier)') || match.matchName.toLowerCase().includes('(quals)') || match.matchName.toLowerCase().includes('(kwalifikacje)'));
+						if (players.includes(score.osuUserId)) {
+							let otherMatch = otherMatchesWithTheSamePlayers.find((match) => match.matchId === score.matchId);
 
-							if (matchToVerify.matchName.toLowerCase().includes('(qualifiers)') || matchToVerify.matchName.toLowerCase().includes('(qualifier)') || matchToVerify.matchName.toLowerCase().includes('(quals)') || matchToVerify.matchName.toLowerCase().includes('(kwalifikacje)') || matchToVerify.matchName.toLowerCase().includes('(tryouts)')) {
-								if (mapsPlayed.every((map) => map.amount >= 20)) {
-									return await updateMatchData(match.id, true, json.events[0].user_id, 'Match reffed by someone else - Qualifiers - All maps played more than 20 times outside of the lobby');
-								}
+							if (!otherMatch) {
+								let relatedMatch = relatedMatches.find((match) => match.matchId === score.matchId);
 
-								return await updateMatchData(match.id, null, json.events[0].user_id, 'Match reffed by someone else - Qualifiers - Not all maps played more than 20 times outside of the lobby');
+								otherMatchesWithTheSamePlayers.push({ matchId: score.matchId, matchName: relatedMatch.matchName, verifiedAt: relatedMatch.verifiedAt, verifiedBy: relatedMatch.verifiedBy });
 							}
+						}
+					}
 
-							if (!otherMatchesWithTheSamePlayers.length || otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.length < 2) {
-								return await updateMatchData(match.id, null, json.events[0].user_id, 'Match reffed by someone else - Verification status not determinable');
-							}
+					// let playersThatAreOnlyInOtherMatches = otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.filter((player) => !playersInTheOriginalLobby.includes(player));
 
-							if (qualsMatchOfTheSamePlayers && qualsMatchOfTheSamePlayers.verifiedAt) {
-								return await updateMatchData(match.id, true, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - The same players played in a Qualifiers match that was verified');
-							}
+					let qualsMatchOfTheSamePlayers = otherMatchesWithTheSamePlayers.find((match) => match.matchName.toLowerCase().includes('(qualifiers)') || match.matchName.toLowerCase().includes('(qualifier)') || match.matchName.toLowerCase().includes('(quals)') || match.matchName.toLowerCase().includes('(kwalifikacje)'));
 
-							if (qualsMatchOfTheSamePlayers && qualsMatchOfTheSamePlayers.verifiedBy) {
-								return await updateMatchData(match.id, null, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - The same players played in a Qualifiers match that could not be verified');
-							}
+					if (matchToVerify.matchName.toLowerCase().includes('(qualifiers)') || matchToVerify.matchName.toLowerCase().includes('(qualifier)') || matchToVerify.matchName.toLowerCase().includes('(quals)') || matchToVerify.matchName.toLowerCase().includes('(kwalifikacje)') || matchToVerify.matchName.toLowerCase().includes('(tryouts)')) {
+						if (mapsPlayed.every((map) => map.amount >= 20)) {
+							return await updateMatchData(match.id, true, matchResponse.events[0].user_id, 'Match reffed by someone else - Qualifiers - All maps played more than 20 times outside of the lobby');
+						}
 
-							if (qualsMatchOfTheSamePlayers) {
-								return await updateMatchData(match.id, null, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - The same players played in a Qualifiers match that was not yet verified');
-							}
+						return await updateMatchData(match.id, null, matchResponse.events[0].user_id, 'Match reffed by someone else - Qualifiers - Not all maps played more than 20 times outside of the lobby');
+					}
 
-							if (otherMatchesWithTheSamePlayers.length > 2 && mapsPlayed.some(map => map.amount > 20)) {
-								return await updateMatchData(match.id, true, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 2 matches by the same players - some maps played more than 20 times in other matches of the same acronym');
-							}
+					if (!otherMatchesWithTheSamePlayers.length || otherPlayersOutsideOfTheLobbyThatPlayedTheSameMaps.length < 2) {
+						return await updateMatchData(match.id, null, matchResponse.events[0].user_id, 'Match reffed by someone else - Verification status not determinable');
+					}
 
-							if (otherMatchesWithTheSamePlayers.length > 4 && mapsPlayed.some(map => map.amount > 15)) {
-								return await updateMatchData(match.id, true, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 4 matches by the same players - some maps played more than 15 times in other matches of the same acronym');
-							}
+					if (qualsMatchOfTheSamePlayers && qualsMatchOfTheSamePlayers.verifiedAt) {
+						return await updateMatchData(match.id, true, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - The same players played in a Qualifiers match that was verified');
+					}
 
-							if (otherMatchesWithTheSamePlayers.length > 6 && mapsPlayed.some(map => map.amount > 10)) {
-								return await updateMatchData(match.id, true, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 6 matches by the same players - some maps played more than 10 times in other matches of the same acronym');
-							}
+					if (qualsMatchOfTheSamePlayers && qualsMatchOfTheSamePlayers.verifiedBy) {
+						return await updateMatchData(match.id, null, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - The same players played in a Qualifiers match that could not be verified');
+					}
 
-							if (otherMatchesWithTheSamePlayers.length > 8 && mapsPlayed.some(map => map.amount > 5)) {
-								return await updateMatchData(match.id, true, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 8 matches by the same players - some maps played more than 5 times in other matches of the same acronym');
-							}
+					if (qualsMatchOfTheSamePlayers) {
+						return await updateMatchData(match.id, null, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - The same players played in a Qualifiers match that was not yet verified');
+					}
 
-							return await updateMatchData(match.id, null, json.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - not verifyable');
+					if (otherMatchesWithTheSamePlayers.length > 2 && mapsPlayed.some(map => map.amount > 20)) {
+						return await updateMatchData(match.id, true, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 2 matches by the same players - some maps played more than 20 times in other matches of the same acronym');
+					}
 
-						});
+					if (otherMatchesWithTheSamePlayers.length > 4 && mapsPlayed.some(map => map.amount > 15)) {
+						return await updateMatchData(match.id, true, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 4 matches by the same players - some maps played more than 15 times in other matches of the same acronym');
+					}
+
+					if (otherMatchesWithTheSamePlayers.length > 6 && mapsPlayed.some(map => map.amount > 10)) {
+						return await updateMatchData(match.id, true, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 6 matches by the same players - some maps played more than 10 times in other matches of the same acronym');
+					}
+
+					if (otherMatchesWithTheSamePlayers.length > 8 && mapsPlayed.some(map => map.amount > 5)) {
+						return await updateMatchData(match.id, true, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - more than 8 matches by the same players - some maps played more than 5 times in other matches of the same acronym');
+					}
+
+					return await updateMatchData(match.id, null, matchResponse.events[0].user_id, 'Match reffed by someone else - Not Qualifiers - No quals match of the same players - not verifyable');
 				} catch (e) {
 					if (!e.message.endsWith('reason: Client network socket disconnected before secure TLS connection was established')
 						&& !e.message.endsWith('reason: read ECONNRESET')) {

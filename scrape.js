@@ -2,8 +2,8 @@ const { DBElitebotixOsuMultiMatches, DBElitebotixProcessQueue } = require('./dbO
 const { Op } = require('sequelize');
 const { processIncompleteScores } = require('./processIncompleteScores');
 const osu = require('node-osu');
-const { saveOsuMultiScores } = require(`${process.env.ELITEBOTIXROOTPATH}/utils`);
-const { timeBehindMatchCreation, osuApiRequests, osuWebRequests } = require('./metrics.js');
+const { saveOsuMultiScores, getOsuMatchV2 } = require(`${process.env.ELITEBOTIXROOTPATH}/utils`);
+const { timeBehindMatchCreation, osuApiRequests, osuApiRequestsV2 } = require('./metrics.js');
 
 module.exports = {
 	async scrape() {
@@ -42,6 +42,16 @@ module.exports = {
 			//Create the lastImport.json file
 			fs.writeFileSync('./lastImport.json', JSON.stringify(lastImport, null, 2), 'utf-8');
 		}
+
+		// try {
+		// 	let matchResponse = await getOsuMatchV2({ client: process, matchId: '12381' });
+		// } catch (error) {
+		// 	if (error.message === 'Error fetching osu! match: Specified LegacyMatch\\LegacyMatch couldn\'t be found.') {
+		// 		console.log('right error');
+		// 	} else {
+		// 		console.log('wrong error', error.message);
+		// 	}
+		// }
 
 		if (process.env.SERVER === 'Dev') {
 			return await processIncompleteScores();
@@ -165,12 +175,9 @@ module.exports = {
 						try {
 							// Check using node fetch
 							//const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
-							osuWebRequests.inc();
-							let response = await fetch(`https://osu.ppy.sh/community/matches/${parseInt(lastImport.matchId)}`);
-							let htmlCode = await response.text();
-							let isolatedContent = htmlCode.replace(/[\s\S]+<script id="json-events" type="application\/json">/gm, '').replace(/<\/script>[\s\S]+/gm, '');
-							let json = JSON.parse(isolatedContent);
-							if (Date.parse(json.events[json.events.length - 1].timestamp) - Date.parse(json.match.start_time) > 86400000) {
+							osuApiRequestsV2.inc();
+							let matchResponse = await getOsuMatchV2({ client: process, matchId: lastImport.matchId });
+							if (Date.parse(matchResponse.events[matchResponse.events.length - 1].timestamp) - Date.parse(matchResponse.match.start_time) > 86400000) {
 								//Go next if over 24 hours long game
 								lastImport.matchId = lastImport.matchId + 1;
 

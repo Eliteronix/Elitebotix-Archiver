@@ -18,11 +18,11 @@ const osuApiRequests = new client.Counter({
 });
 register.registerMetric(osuApiRequests);
 
-const osuWebRequests = new client.Counter({
-	name: 'osu_web_requests',
-	help: 'osu! web requests',
+const osuApiRequestsV2 = new client.Counter({
+	name: 'osu_api_requests_v2',
+	help: 'osu! API v2 requests',
 });
-register.registerMetric(osuWebRequests);
+register.registerMetric(osuApiRequestsV2);
 
 const timeBehindMatchCreation = new client.Gauge({
 	name: 'time_behind_match_creation',
@@ -93,7 +93,7 @@ module.exports = {
 	verifyMatchesCount,
 	refereeMatchesCount,
 	osuApiRequests,
-	osuWebRequests,
+	osuApiRequestsV2,
 	processQueueAccesses,
 	multiGameScoresAccesses,
 	multiGamesAccesses,
