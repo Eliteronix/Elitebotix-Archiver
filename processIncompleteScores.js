@@ -6,41 +6,48 @@ const { Op } = require('sequelize');
 const sequelize = require('sequelize');
 const { incompleteGameScoreCount, verifyMatchesCount, refereeMatchesCount, osuApiRequests } = require('./metrics.js');
 
+let lastMetricUpdate = 0;
+
 module.exports = {
 	async processIncompleteScores() {
 		// console.log('Starting processing of incomplete scores...');
-		let incompleteGameScoreCountMetric = await DBElitebotixOsuMultiGames.count({
-			where: {
-				tourneyMatch: true,
-				warmup: null,
-			}
-		});
+		// The three counts only feed dashboard gauges: refresh them every 30 seconds instead of on every loop (every 650 ms)
+		if (Date.now() - lastMetricUpdate > 30 * 1000) {
+			lastMetricUpdate = Date.now();
 
-		incompleteGameScoreCount.set(incompleteGameScoreCountMetric);
+			let incompleteGameScoreCountMetric = await DBElitebotixOsuMultiGames.count({
+				where: {
+					tourneyMatch: true,
+					warmup: null,
+				}
+			});
 
-		let verifyMatchesCountMetric = await DBElitebotixOsuMultiMatches.count({
-			where: {
-				tourneyMatch: true,
-				verifiedAt: null,
-				matchEndDate: {
-					[Op.not]: null,
+			incompleteGameScoreCount.set(incompleteGameScoreCountMetric);
+
+			let verifyMatchesCountMetric = await DBElitebotixOsuMultiMatches.count({
+				where: {
+					tourneyMatch: true,
+					verifiedAt: null,
+					matchEndDate: {
+						[Op.not]: null,
+					},
 				},
-			},
-		});
+			});
 
-		verifyMatchesCount.set(verifyMatchesCountMetric);
+			verifyMatchesCount.set(verifyMatchesCountMetric);
 
-		let refereeMatchesCountMetric = await DBElitebotixOsuMultiMatches.count({
-			where: {
-				tourneyMatch: true,
-				referee: null,
-				matchEndDate: {
-					[Op.not]: null,
+			let refereeMatchesCountMetric = await DBElitebotixOsuMultiMatches.count({
+				where: {
+					tourneyMatch: true,
+					referee: null,
+					matchEndDate: {
+						[Op.not]: null,
+					},
 				},
-			},
-		});
+			});
 
-		refereeMatchesCount.set(refereeMatchesCountMetric);
+			refereeMatchesCount.set(refereeMatchesCountMetric);
+		}
 
 		let incompleteMatchScore = await DBElitebotixOsuMultiGames.findOne({
 			attributes: ['id', 'matchId', [sequelize.col('updatedat'), 'updatedAt']],
