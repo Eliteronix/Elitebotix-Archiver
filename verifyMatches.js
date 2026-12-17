@@ -433,8 +433,6 @@ module.exports = {
 				}
 			}
 		} else {
-			setVerificationMatchAge(matchToVerify);
-
 			if (logVerificationProcess) {
 				// eslint-disable-next-line no-console
 				console.log(`Verifying match ${matchToVerify.matchId} without referee`);
