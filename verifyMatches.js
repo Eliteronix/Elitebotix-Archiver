@@ -8,7 +8,10 @@ const { getOsuMatchV2 } = require(`${process.env.ELITEBOTIXROOTPATH}/utils`);
 
 module.exports = {
 	async verifyMatches() {
-		// console.log('Starting verification of matches...');
+		if (logVerificationProcess) {
+			// eslint-disable-next-line no-console
+			console.log('Starting verification of matches with matchmaking...');
+		}
 		// Check for matchmaking first
 		for (let i = 0; i < matchmaking.length; i++) {
 			let verifyMatch = await DBElitebotixOsuMultiMatches.findOne({
@@ -206,6 +209,10 @@ module.exports = {
 
 
 		// Verify ETX Matches if no matchmaking matches are found
+		if (logVerificationProcess) {
+			// eslint-disable-next-line no-console
+			console.log('Starting verification of ETX matches...');
+		}
 		// Get all matchLogs that contain "Looking for a map..." and are not verified
 		if (!fs.existsSync(`${process.env.ELITEBOTIXBANCHOROOTPATH}/matchLogs`)) {
 			fs.mkdirSync(`${process.env.ELITEBOTIXBANCHOROOTPATH}/matchLogs`);
@@ -364,6 +371,10 @@ module.exports = {
 
 
 		// Verify any remaining matches that are not verified
+		if (logVerificationProcess) {
+			// eslint-disable-next-line no-console
+			console.log('Starting verification of remaining matches...');
+		}
 		let matchToVerify = await DBElitebotixOsuMultiMatches.findOne({
 			attributes: ['matchId', 'matchName', 'matchStartDate', [sequelize.col('updatedat'), 'updatedAt']],
 			where: {
