@@ -1,6 +1,7 @@
 const { DBElitebotixOsuMultiMatches, DBElitebotixOsuMultiGames, DBElitebotixOsuMultiGameScores, DBElitebotixProcessQueue } = require('./dbObjects');
 const { matchmaking, logVerificationProcess, verificationUser } = require('./config.json');
 const { Op } = require('sequelize');
+const sequelize = require('sequelize');
 const osu = require('node-osu');
 const fs = require('fs');
 const { osuApiRequests, osuApiRequestsV2, verificationMatchAge } = require('./metrics');
