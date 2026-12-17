@@ -1,5 +1,5 @@
 const { DBElitebotixOsuMultiMatches, DBElitebotixOsuMultiGames, DBElitebotixOsuMultiGameScores, DBElitebotixProcessQueue } = require('./dbObjects');
-const { matchmaking, logVerificationProcess, verificationUser } = require('./config.json');
+const { matchmaking, logVerificationProcess, verificationUser, verificationTimeout } = require('./config.json');
 const { Op } = require('sequelize');
 const sequelize = require('sequelize');
 const osu = require('node-osu');
@@ -211,7 +211,7 @@ module.exports = {
 				});
 
 			// Wait a minute between verifications to not spam the API / get rate limited
-			await new Promise(resolve => setTimeout(resolve, 20 * 1000));
+			await new Promise(resolve => setTimeout(resolve, verificationTimeout));
 			return;
 		}
 
@@ -319,7 +319,7 @@ module.exports = {
 				});
 			}
 
-			await new Promise(resolve => setTimeout(resolve, 1 * 20 * 1000));
+			await new Promise(resolve => setTimeout(resolve, verificationTimeout));
 			return;
 		}
 
@@ -373,7 +373,7 @@ module.exports = {
 				});
 			}
 
-			await new Promise(resolve => setTimeout(resolve, 1 * 20 * 1000));
+			await new Promise(resolve => setTimeout(resolve, verificationTimeout));
 			return;
 		}
 
@@ -445,7 +445,7 @@ module.exports = {
 				console.log('No match to verify');
 			}
 
-			await new Promise(resolve => setTimeout(resolve, 1 * 60 * 1000));
+			await new Promise(resolve => setTimeout(resolve, verificationTimeout));
 			return;
 		}
 
@@ -684,7 +684,7 @@ module.exports = {
 				return true;
 			});
 
-		await new Promise(resolve => setTimeout(resolve, 1 * 20 * 1000));
+		await new Promise(resolve => setTimeout(resolve, verificationTimeout));
 		return;
 	}
 };

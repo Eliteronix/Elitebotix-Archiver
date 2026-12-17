@@ -6,6 +6,7 @@
 		"clientId": "981205694340546571",
 		"osuUserId": "31050083"
 	},
+	"verificationTimeout": 15000,
 	"matchmaking": [
 		{
 			"acronym": "o!mm",
