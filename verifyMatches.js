@@ -365,11 +365,14 @@ module.exports = {
 
 		// Verify any remaining matches that are not verified
 		let matchToVerify = await DBElitebotixOsuMultiMatches.findOne({
-			attributes: ['matchId', 'matchName', 'matchStartDate'],
+			attributes: ['matchId', 'matchName', 'matchStartDate', [sequelize.col('updatedat'), 'updatedAt']],
 			where: {
 				tourneyMatch: true,
 				verifiedAt: null,
 				referee: null,
+				// Matches that were already checked but where the referee could not be determined keep referee null,
+				// without this they would be picked again and again and block all other matches
+				verifiedBy: null,
 				matchEndDate: {
 					[Op.not]: null,
 				},
@@ -408,6 +411,8 @@ module.exports = {
 				}
 			}
 		} else {
+			verificationMatchAge.set((new Date() - new Date(matchToVerify.updatedAt)) / 1000);
+
 			if (logVerificationProcess) {
 				// eslint-disable-next-line no-console
 				console.log(`Verifying match ${matchToVerify.matchId} without referee`);
