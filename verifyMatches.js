@@ -7,6 +7,16 @@ const fs = require('fs');
 const { osuApiRequests, osuApiRequestsV2, verificationMatchAge } = require('./metrics');
 const { getOsuMatchV2 } = require(`${process.env.ELITEBOTIXROOTPATH}/utils`);
 
+// updatedAt is an alias of the selected updatedat column, not a model attribute, so read it from the data values
+function setVerificationMatchAge(match) {
+	const updatedAt = match.dataValues.updatedAt || match.dataValues.updatedat;
+	const age = (new Date() - new Date(updatedAt)) / 1000;
+
+	if (Number.isFinite(age)) {
+		verificationMatchAge.set(age);
+	}
+}
+
 module.exports = {
 	async verifyMatches() {
 		if (logVerificationProcess) {
@@ -415,7 +425,7 @@ module.exports = {
 			});
 
 			if (matchToVerify) {
-				verificationMatchAge.set((new Date() - new Date(matchToVerify.updatedAt)) / 1000);
+				setVerificationMatchAge(matchToVerify);
 
 				if (logVerificationProcess) {
 					// eslint-disable-next-line no-console
@@ -423,7 +433,7 @@ module.exports = {
 				}
 			}
 		} else {
-			verificationMatchAge.set((new Date() - new Date(matchToVerify.updatedAt)) / 1000);
+			setVerificationMatchAge(matchToVerify);
 
 			if (logVerificationProcess) {
 				// eslint-disable-next-line no-console
