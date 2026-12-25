@@ -18,6 +18,7 @@ function setVerificationMatchAge(match) {
 }
 
 module.exports = {
+	updateMatchData: (...args) => updateMatchData(...args),
 	async verifyMatches() {
 		if (logVerificationProcess) {
 			// eslint-disable-next-line no-console

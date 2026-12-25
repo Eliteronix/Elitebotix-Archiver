@@ -1,7 +1,8 @@
 const { DBElitebotixOsuMultiGames, DBElitebotixProcessQueue, DBElitebotixOsuMultiGameScores, DBElitebotixOsuMultiMatches } = require('./dbObjects');
 const osu = require('node-osu');
 const { saveOsuMultiScores } = require(`${process.env.ELITEBOTIXROOTPATH}/utils`);
-const { verifyMatches } = require('./verifyMatches');
+const { verifyMatches, updateMatchData } = require('./verifyMatches');
+const { verificationUser } = require('./config.json');
 const { Op } = require('sequelize');
 const sequelize = require('sequelize');
 const { incompleteGameScoreCount, verifyMatchesCount, refereeMatchesCount, osuApiRequests } = require('./metrics.js');
@@ -89,7 +90,11 @@ module.exports = {
 					await saveOsuMultiScores(match);
 				})
 				.catch(async (err) => {
-					console.error(`Error fetching match ID ${incompleteMatchScore.matchId}:`, err.message);
+					// A match that does not exist anymore is expected (deleted lobbies), it is handled below and not an error
+					if (err.message !== 'Not found') {
+						console.error(`Error fetching match ID ${incompleteMatchScore.matchId}:`, err.message);
+					}
+
 					let incompleteGames = await DBElitebotixOsuMultiGames.findAll({
 						attributes: ['id', 'warmup', [sequelize.col('updatedat'), 'updatedAt']],
 						where: {
@@ -105,6 +110,21 @@ module.exports = {
 					});
 
 					if (err.message === 'Not found') {
+						// The match does not exist on osu! anymore. Same rule as in the verification: it can't have been created the
+						// regular way, so it is no tournament match. Without this the nightly cleanup (resets the warmup flags of tournament
+						// matches without end date) would bring the games back every night and this loop would pick them up again.
+						let notFoundMatch = await DBElitebotixOsuMultiMatches.findOne({
+							attributes: ['matchId', 'verifiedAt', 'verifiedBy'],
+							where: {
+								matchId: incompleteMatchScore.matchId,
+							},
+						});
+
+						// Matches that were verified by a person keep their status
+						if (!notFoundMatch || !notFoundMatch.verifiedAt || String(notFoundMatch.verifiedBy) === String(verificationUser.osuUserId)) {
+							await updateMatchData(incompleteMatchScore.matchId, false, -1, 'match not found - fake because it must be created in a different way');
+						}
+
 						for (let i = 0; i < incompleteGames.length; i++) {
 							incompleteGames[i].warmup = false;
 							await incompleteGames[i].save();
